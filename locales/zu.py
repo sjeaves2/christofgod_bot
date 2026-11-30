@@ -119,6 +119,7 @@ STRINGS: dict[str, str] = {
     ),
     "appt_chosen": "*{official}* — {when}",
     "appt_btn_calendar": "◀️ Ikhalenda",
+    "appt_btn_send": "✅ Thumela isicelo",
     "appt_btn_cancel": "✖️ Khansela",
     "appt_ask_desc": "Incazelo emfushane yenjongo yomhlangano (izinhlamvu ezingu-128 ubuningi):",
     "appt_summary": (
@@ -126,7 +127,10 @@ STRINGS: dict[str, str] = {
         "No: {official}\n"
         "Nini: {when}\n"
         "Incazelo: {desc}\n\n"
-        "Thumela? (yebo/cha)"
+        "Thumela lesi sicelo?"
+    ),
+    "appt_confirm_tap_hint": (
+        "Sicela uthinte ✅ Thumela isicelo noma ✖️ Khansela ngaphansi kwesifinyezo esingenhla."
     ),
     "appt_request_cancelled": "Isicelo sikhanseliwe.",
     "appt_overlap_not_submitted": (

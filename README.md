@@ -25,7 +25,8 @@ and member management.
 ### Appointment Requests
 - Congregants can request a meeting with a church official through the bot
 - They pick a day from a **month calendar** and a time from buttons, shown in
-  their own time zone — nothing is typed
+  their own time zone, type a short purpose, and tap **✅ Send request** on the
+  summary
 - Only free office hours are offered: by default Monday–Thursday 9:00–5:00 and
   Friday 9:00–1:00 (before the Sabbath), church time, in 30-minute slots.
   Weekday feast days and US federal holidays are closed, and so is any time the
@@ -36,6 +37,8 @@ and member management.
   suggesting a time uses the same calendar
 - If an official suggests a different time, the user is notified and can accept
   or suggest another
+- Every time in these messages is shown in the reader's own time zone (set with
+  `/settimezone`), or church time if they haven't set one
 - An official can't be booked into two confirmed appointments at once
 - Once both parties agree, each receives a confirmation and an **ICS calendar file**
   to import into their personal calendar app

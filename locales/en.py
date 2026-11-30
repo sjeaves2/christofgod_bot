@@ -114,6 +114,7 @@ STRINGS: dict[str, str] = {
     ),
     "appt_chosen": "*{official}* — {when}",
     "appt_btn_calendar": "◀️ Calendar",
+    "appt_btn_send": "✅ Send request",
     "appt_btn_cancel": "✖️ Cancel",
     "appt_ask_desc": "Brief description of the meeting purpose (128 characters max):",
     "appt_summary": (
@@ -121,7 +122,10 @@ STRINGS: dict[str, str] = {
         "With: {official}\n"
         "When: {when}\n"
         "Description: {desc}\n\n"
-        "Submit? (yes/no)"
+        "Send this request?"
+    ),
+    "appt_confirm_tap_hint": (
+        "Please tap ✅ Send request or ✖️ Cancel under the summary above."
     ),
     "appt_request_cancelled": "Request cancelled.",
     "appt_overlap_not_submitted": (
