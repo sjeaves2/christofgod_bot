@@ -872,14 +872,25 @@ async def ap_stale_button(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     query = update.callback_query
     await _answer_cb(query)
     _, lang = await get_user_prefs(query.from_user.id)
+    if query.data.startswith(CB_APOK_PREFIX):
+        token = query.data[len(CB_APOK_PREFIX):].partition(":")[2]
+        if token and token == context.user_data.get(AP_TOKEN_KEY):
+            # This summary's request is already settled — sent, cancelled or
+            # refused — and a second tap landed before its buttons went.
+            # Leave its text alone; the outcome is already in the chat.
+            await query.edit_message_reply_markup(reply_markup=None)
+            return ConversationHandler.END
     await query.edit_message_text(t("appt_stale_buttons", lang))
     return ConversationHandler.END
 
 
 def picker_stale_button_handler() -> CallbackQueryHandler:
-    """MUST be registered after appointment_conversation(); see ap_stale_button."""
-    return CallbackQueryHandler(ap_stale_button,
-                                pattern=f"^{re.escape(CB_APCAL_PREFIX)}")
+    """MUST be registered after appointment_conversation(); see ap_stale_button.
+
+    Covers the summary's Send / Cancel buttons as well as the picker's."""
+    return CallbackQueryHandler(
+        ap_stale_button,
+        pattern=f"^(?:{re.escape(CB_APCAL_PREFIX)}|{re.escape(CB_APOK_PREFIX)})")
 
 
 async def ap_desc(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -894,17 +905,76 @@ async def ap_desc(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     req_dt = TZ.localize(datetime(parts_d[0], parts_d[1], parts_d[2], parts_t[0], parts_t[1]))
     summary = t("appt_summary", lang, official=md(off["name"]),
                 when=format_dt(req_dt, tz, lang), desc=text)
-    await reply_markdown(update.message, summary)
+    token = uuid.uuid4().hex[:8]
+    context.user_data[AP_TOKEN_KEY] = token
+    await reply_markdown(update.message, summary,
+                         reply_markup=_confirm_keyboard(token, lang))
     return AP_CONFIRM
 
 
-async def ap_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    uid, uname, dname = user_info(update)
+# ---------------------------------------------------------------------------
+# The summary's Send / Cancel buttons (asked for by the user 2026-11-30)
+# ---------------------------------------------------------------------------
+#
+# Replaced "Submit? (yes/no)", where any reply that was not a yes — a typo, a
+# second go at the purpose — cancelled the request without a word of warning.
+# A typed yes still sends (ap_confirm); anything else typed now gets a pointer
+# to the buttons instead of cancelling.
+#
+# Each summary's buttons carry a token, AP_TOKEN_KEY in user_data, because
+# /appointment can be sent again while an older summary is still on screen:
+# without it, Send on the OLD summary would submit the NEW request's details.
+
+CB_APOK_PREFIX = "apok:"
+AP_TOKEN_KEY = "ap_token"
+
+
+def _confirm_keyboard(token: str, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(t("appt_btn_send", lang),
+                             callback_data=f"{CB_APOK_PREFIX}s:{token}"),
+        InlineKeyboardButton(t("appt_btn_cancel", lang),
+                             callback_data=f"{CB_APOK_PREFIX}x:{token}"),
+    ]])
+
+
+async def ap_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int | None:
+    """Text typed at the summary: a yes sends, anything else points at the
+    buttons and keeps the request open (None stays in AP_CONFIRM)."""
+    uid, _, _ = user_info(update)
     _, lang = await get_user_prefs(uid)
     if not _is_affirmative(update.message.text):
-        await update.message.reply_text(t("appt_request_cancelled", lang))
-        return ConversationHandler.END
+        await update.message.reply_text(t("appt_confirm_tap_hint", lang))
+        return None
+    return await _submit_request(update, context, update.message, lang)
 
+
+async def ap_confirm_tap(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int | None:
+    """✅ Send or ✖️ Cancel on the summary."""
+    query = update.callback_query
+    await _answer_cb(query)
+    _, lang = await get_user_prefs(query.from_user.id)
+    verb, _, token = query.data[len(CB_APOK_PREFIX):].partition(":")
+    if not token or token != context.user_data.get(AP_TOKEN_KEY):
+        # An older summary's buttons. The current one is still open.
+        await query.edit_message_text(t("appt_stale_buttons", lang))
+        return None
+    if verb == "s":
+        await query.edit_message_reply_markup(reply_markup=None)
+        return await _submit_request(update, context, query.message, lang)
+    if verb == "x":
+        await query.edit_message_text(t("appt_request_cancelled", lang))
+        return ConversationHandler.END
+    logger.warning("Unrecognised appointment confirm callback %r", query.data)
+    await query.edit_message_text(t("appt_stale_buttons", lang))
+    return None
+
+
+async def _submit_request(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                          message, lang: str) -> int:
+    """Check the limits once more and file the request. Replies go under
+    *message*: the typed yes, or the summary whose Send was tapped."""
+    uid, uname, dname = user_info(update)
     d = context.user_data
     off: dict = d["ap_official"]
     appt_id = uuid.uuid4().hex[:10].upper()
@@ -924,17 +994,17 @@ async def ap_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             elapsed = (now_tz() - last_action).total_seconds()
             if elapsed < APPOINTMENT_COOLDOWN_SECONDS:
                 wait = int(APPOINTMENT_COOLDOWN_SECONDS - elapsed) or 1
-                await reply_markdown(update.message, t("appt_cooldown", lang, seconds=wait))
+                await reply_markdown(message, t("appt_cooldown", lang, seconds=wait))
                 return ConversationHandler.END
         if _count_pending_appts(appts, uid) >= APPOINTMENT_MAX_PENDING:
-            await reply_markdown(update.message, t("appt_too_many_pending", lang,
+            await reply_markdown(message, t("appt_too_many_pending", lang,
                 max=APPOINTMENT_MAX_PENDING))
             return ConversationHandler.END
 
     # Final guard: per-official frequency limit within ±15 days of now.
     if (_count_active_appts_with_official(appts, uid, off["id"], now_tz())
             >= APPOINTMENT_MAX_PER_WINDOW):
-        await reply_markdown(update.message, t("appt_limit_not_submitted", lang,
+        await reply_markdown(message, t("appt_limit_not_submitted", lang,
             official=md(off["name"]),
               max=APPOINTMENT_MAX_PER_WINDOW, days=APPOINTMENT_WINDOW_HALF_DAYS * 2))
         return ConversationHandler.END
@@ -942,7 +1012,7 @@ async def ap_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     # Final guard: ensure the requested time doesn't overlap another appointment.
     clash = _overlapping_appt(appts, uid, req_dt, DEFAULT_APPT_DURATION_MIN)
     if clash:
-        await reply_markdown(update.message, t("appt_overlap_not_submitted", lang,
+        await reply_markdown(message, t("appt_overlap_not_submitted", lang,
               official=md(clash["official_name"]), id=clash["id"]))
         return ConversationHandler.END
 
@@ -963,13 +1033,27 @@ async def ap_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     appts.append(appt)
     await storage.save_appointments(appts)
 
-    await reply_markdown(update.message, t("appt_submitted", lang, id=appt_id))
+    await reply_markdown(message, t("appt_submitted", lang, id=appt_id))
 
     # Notify the official
     await _notify_official_of_request(context, appt, update)
 
     activity.log_command("appointment", uid, uname, dname, details=f"New appt request {appt_id}")
     return ConversationHandler.END
+
+
+async def _when_for(chat_id: int, dt: datetime) -> str:
+    """*dt* as *chat_id* should read it: in their own timezone (/settimezone),
+    the church's when they have not set one.
+
+    English date words, matching the English messages these go into; the
+    timezone is what matters (asked for by the user 2026-11-30). These
+    messages showed church time to everyone, so a member abroad who had booked
+    from a calendar in their own time got the official's suggestion in New
+    York time.
+    """
+    tz, _ = await get_user_prefs(chat_id)
+    return format_dt(dt, tz)
 
 
 async def _notify_official_of_request(
@@ -984,14 +1068,16 @@ async def _notify_official_of_request(
                        appt["official_id"])
         return
 
-    req_dt_str = format_dt(datetime.fromisoformat(appt["requested_datetime"]))
-    base = (
-        f"📅 *Appointment Request* (ID: `{appt['id']}`)\n\n"
-        f"From: {md(appt['user_display_name'])}"
-        + (f" (@{md(appt['user_username'])})" if appt.get("user_username") else "")
-        + f"\nRequested: {req_dt_str}\n"
-        f"Purpose: {md(appt['description'])}"
-    )
+    req_dt = datetime.fromisoformat(appt["requested_datetime"])
+
+    def base(when: str) -> str:
+        return (
+            f"📅 *Appointment Request* (ID: `{appt['id']}`)\n\n"
+            f"From: {md(appt['user_display_name'])}"
+            + (f" (@{md(appt['user_username'])})" if appt.get("user_username") else "")
+            + f"\nRequested: {when}\n"
+            f"Purpose: {md(appt['description'])}"
+        )
     proxy_note = f"\n\n_You're receiving this as {md(off.get('name'))}'s proxy._"
 
     kb = InlineKeyboardMarkup([
@@ -1015,7 +1101,8 @@ async def _notify_official_of_request(
         pass
 
     for r in recipients:
-        caption = base + (proxy_note if r["is_proxy"] else "")
+        caption = (base(await _when_for(r["chat_id"], req_dt))
+                   + (proxy_note if r["is_proxy"] else ""))
         try:
             if photo_id:
                 await context.bot.send_photo(r["chat_id"], photo_id, caption=caption,
@@ -1443,7 +1530,9 @@ async def _finalize_appointment(
     if appt.get("negotiator_is_proxy") and appt.get("negotiator_chat_id"):
         await send_markdown(context.bot, appt["negotiator_chat_id"],
             f"✅ Appointment confirmed: *{md(appt['official_name'])}* is scheduled with "
-            f"{user_display} on {format_dt(confirmed_dt)} (ID: `{appt['id']}`).")
+            f"{user_display} on "
+            f"{await _when_for(appt['negotiator_chat_id'], confirmed_dt)} "
+            f"(ID: `{appt['id']}`).")
 
 
 async def _submit_official_counter(context: ContextTypes.DEFAULT_TYPE,
@@ -1466,7 +1555,7 @@ async def _submit_official_counter(context: ContextTypes.DEFAULT_TYPE,
     await send_markdown(context.bot, appt["user_chat_id"],
         f"📅 *New time suggested for appointment `{appt_id}`*\n"
         f"With: {md(appt['official_name'])}\n"
-        f"Suggested: {format_dt(new_dt)}\n"
+        f"Suggested: {await _when_for(appt['user_chat_id'], new_dt)}\n"
         f"Purpose: {md(appt['description'])}"
         + _requester_proxy_note(appt),
         reply_markup=kb)
@@ -1495,7 +1584,7 @@ async def _submit_user_counter(context: ContextTypes.DEFAULT_TYPE,
     ])
     await send_markdown(context.bot, target_chat,
         f"The user has suggested a new time for appointment `{appt_id}`:\n"
-        f"{format_dt(new_dt)}",
+        f"{await _when_for(target_chat, new_dt)}",
         reply_markup=kb)
 
 
@@ -2055,7 +2144,6 @@ async def _submit_reschedule(context: ContextTypes.DEFAULT_TYPE, appt: dict,
     _replace_appt(appts, appt)
     await storage.save_appointments(appts)
 
-    new_dt_str = format_dt(new_dt)
     kb = InlineKeyboardMarkup([[
         InlineKeyboardButton("✅ Accept", callback_data=f"{CB_APPT_PREFIX}rs_accept:{appt_id}"),
         InlineKeyboardButton("❌ Decline", callback_data=f"{CB_APPT_PREFIX}rs_decline:{appt_id}"),
@@ -2066,7 +2154,7 @@ async def _submit_reschedule(context: ContextTypes.DEFAULT_TYPE, appt: dict,
         await send_markdown(context.bot, appt["user_chat_id"],
             f"📅 *Reschedule requested for appointment `{appt_id}`*\n"
             f"With: {md(appt['official_name'])}\n"
-            f"New time: {new_dt_str}\n"
+            f"New time: {await _when_for(appt['user_chat_id'], new_dt)}\n"
             f"Purpose: {md(appt.get('description', ''))}"
             + _requester_proxy_note(appt),
             reply_markup=kb)
@@ -2079,7 +2167,7 @@ async def _submit_reschedule(context: ContextTypes.DEFAULT_TYPE, appt: dict,
                 await send_markdown(context.bot, r["chat_id"],
                     f"📅 *Reschedule requested for appointment `{appt_id}`*\n"
                     f"From: {requester}\n"
-                    f"New time: {new_dt_str}\n"
+                    f"New time: {await _when_for(r['chat_id'], new_dt)}\n"
                     f"Purpose: {md(appt.get('description', ''))}",
                     reply_markup=kb)
             except TelegramError:
@@ -2189,7 +2277,8 @@ def appointment_conversation() -> ConversationHandler:
     """/appointment — pick an official, a day, a time, the purpose, confirm.
 
     The day and time are taps on one picker (ap_pick); typing there gets a
-    pointer to the buttons. Stale picker taps are answered by
+    pointer to the buttons. The summary is confirmed with Send / Cancel
+    (ap_confirm_tap), or a typed yes. Stale taps on either are answered by
     picker_stale_button_handler(), registered after this in bot.py.
     """
     return ConversationHandler(
@@ -2199,7 +2288,7 @@ def appointment_conversation() -> ConversationHandler:
             AP_DATE: _tapped(ap_pick, CB_APCAL_PREFIX) + _typed(ap_typed_instead),
             AP_TIME: _tapped(ap_pick, CB_APCAL_PREFIX) + _typed(ap_typed_instead),
             AP_DESC: _typed(ap_desc),
-            AP_CONFIRM: _typed(ap_confirm),
+            AP_CONFIRM: _tapped(ap_confirm_tap, CB_APOK_PREFIX) + _typed(ap_confirm),
         },
         fallbacks=[CommandHandler("cancel", cancel_conversation)],
         allow_reentry=True,
