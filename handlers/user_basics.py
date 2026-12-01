@@ -78,6 +78,7 @@ ADMIN_COMMANDS_TEXT = """\
 /listannouncements — list active and recently-expired announcements
 /delannouncement — expire an active announcement now
 /listevents — events in the next 30 days (admin view)
+/songlist — build a worship song list and send it to a member
 /usercount — number of registered users
 /userlist — list registered users
 /stats — usage and system stats (/stats usage, /stats 30)
