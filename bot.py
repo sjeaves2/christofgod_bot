@@ -68,6 +68,8 @@ from handlers.announcements import (
     cmd_announcements,
     cmd_listannouncements,
     purge_old_announcements,
+    schedule_stale_button_handler,
+    scheduled_announcement_job,
 )
 from handlers.events_admin import (
     add_event_conversation,
@@ -558,6 +560,16 @@ def _register_jobs(app: Application) -> None:
         name="notification_catchup",
     )
 
+    # Scheduled announcement pushes. The schedule lives on each announcement
+    # record, not in this queue, so a restart loses nothing: whatever came due
+    # while the bot was down goes out on the first pass after it starts.
+    app.job_queue.run_repeating(
+        scheduled_announcement_job,
+        interval=timedelta(minutes=1),
+        first=timedelta(seconds=45),
+        name="scheduled_announcements",
+    )
+
     # Appointment reminder DMs (24h and 2h before each confirmed appointment).
     app.job_queue.run_repeating(
         appointment_reminder_job,
@@ -711,6 +723,8 @@ def main() -> None:
     app.add_handler(CommandHandler("listannouncements", cmd_listannouncements))
 
     app.add_handler(add_announcement_conversation())
+    # After the conversation, never before: see schedule_stale_button_handler.
+    app.add_handler(schedule_stale_button_handler())
     app.add_handler(delete_announcement_conversation())
     app.add_handler(CallbackQueryHandler(
         notif_prefs_callback, pattern=f"^{re.escape(CB_NOTIFPREF_PREFIX)}"))

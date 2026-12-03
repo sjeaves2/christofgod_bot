@@ -62,6 +62,11 @@ and member management.
 - Admins create announcements with an optional photo or document and an
   expiration date, and can push each one to the church's groups, to every
   member, or both
+- The push can go out now or be **scheduled**: pick a day and time (church
+  time) from buttons. A scheduled announcement stays out of `/announcements`
+  until it is sent, survives a bot restart, and can be cancelled with
+  `/delannouncement`. The admin who scheduled it gets a message once it has
+  gone out, including anyone it could not reach
 - `/announcements` shows the current ones. A member whose language differs gets
   a **Translate** button, which opens Google Translate on their own device
 
@@ -178,9 +183,9 @@ Convocation events follow the Hebrew calendar. Service times and notification wi
 | `/deleteevent` | Delete a special event, or add an urgent announcement to a convocation |
 | `/setservicelink` | Set the join link for a convocation or Sabbath service |
 | `/listevents` | View all events in the next 30 days with notification times |
-| `/addannouncement` | Create an announcement and optionally push it out |
-| `/listannouncements` | List active and recently expired announcements |
-| `/delannouncement` | Expire an announcement now |
+| `/addannouncement` | Create an announcement and push it out now or at a scheduled time |
+| `/listannouncements` | List active, scheduled and recently expired announcements |
+| `/delannouncement` | Expire an announcement now, cancelling any scheduled push |
 | `/songlist` | Build a worship song list and send it to a member |
 | `/usercount` | Display the number of registered users |
 | `/userlist` | List all registered users (PDF generated if > 100 users) |
