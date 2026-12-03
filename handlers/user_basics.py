@@ -74,9 +74,10 @@ ADMIN_COMMANDS_TEXT = """\
 /deleteevent — remove or annotate an event
 /setservicelink — set the join link for a convocation/Sabbath service
 /addannouncement — create an announcement (title, body, optional photo/document,
-    expiration) and push it to groups and/or all subscribers
-/listannouncements — list active and recently-expired announcements
-/delannouncement — expire an active announcement now
+    expiration) and push it to groups and/or all subscribers, now or at a
+    scheduled time
+/listannouncements — list active, scheduled and recently-expired announcements
+/delannouncement — expire an announcement now (cancels a scheduled broadcast)
 /listevents — events in the next 30 days (admin view)
 /songlist — build a worship song list and send it to a member
 /usercount — number of registered users

@@ -116,7 +116,10 @@ def _bc_keyboard(options: list[dict], selected: set[str]) -> InlineKeyboardMarku
         rows.append([InlineKeyboardButton(
             f"{mark}{opt['label']}", callback_data=f"{CB_BC_PREFIX}toggle:{opt['key']}"
         )])
-    rows.append([InlineKeyboardButton("📤 Send", callback_data=f"{CB_BC_PREFIX}send")])
+    rows.append([InlineKeyboardButton("📤 Send now", callback_data=f"{CB_BC_PREFIX}send")])
+    # Handled by handlers/announcements.py (an_schedule_start), which owns the
+    # announcement record the schedule is stored on. bc_select ignores it.
+    rows.append([InlineKeyboardButton("🕒 Schedule", callback_data=f"{CB_BC_PREFIX}sched")])
     rows.append([InlineKeyboardButton("✖️ Cancel", callback_data=f"{CB_BC_PREFIX}cancel")])
     return InlineKeyboardMarkup(rows)
 
@@ -186,6 +189,33 @@ async def _bc_expand_recipients(options: list[dict], selected: set[str]) -> list
     return recipients
 
 
+async def send_one(bot, r: dict, message: str, media: dict | None,
+                   shared_markup, translatable: dict | None) -> None:
+    """Deliver one push to one recipient. Raises TelegramError on failure.
+
+    *media* is {"kind", "file_id", "caption"} or None for a text push.
+    *shared_markup* is the announcement's link button, or None.
+    *translatable* is {"lang": source language, "text": what to translate}
+    for an announcement, or None.
+
+    Shared by the interactive push (_bc_send_pending) and the scheduled one
+    (handlers/announcements.py), so a scheduled announcement arrives exactly
+    as one sent by hand would.
+    """
+    markup = shared_markup
+    # A Translate button only on a DM: in a group, one member's language
+    # would choose the button every member sees.
+    if translatable and r.get("kind") == "user" and r.get("lang"):
+        markup = with_translate_button(shared_markup, translatable["text"],
+                                       translatable["lang"], r["lang"])
+    if media:
+        await _send_media(bot, r["chat_id"], media["kind"], media["file_id"],
+                          caption=media["caption"] or None,
+                          reply_markup=markup if media["caption"] else None)
+    else:
+        await send_markdown(bot, r["chat_id"], message, reply_markup=markup)
+
+
 async def _bc_send_pending(bot, context) -> list[dict]:
     """Send the message/media to all recipients not yet delivered. Returns failures."""
     media: dict | None = context.user_data.get("bc_media")
@@ -203,19 +233,8 @@ async def _bc_send_pending(bot, context) -> list[dict]:
     for r in recipients:
         if r["chat_id"] in done:
             continue
-        markup = shared_markup
-        # A Translate button only on a DM: in a group, one member's language
-        # would choose the button every member sees.
-        if translatable and r.get("kind") == "user" and r.get("lang"):
-            markup = with_translate_button(shared_markup, translatable["text"],
-                                           translatable["lang"], r["lang"])
         try:
-            if media:
-                await _send_media(bot, r["chat_id"], media["kind"], media["file_id"],
-                                  caption=media["caption"] or None,
-                                  reply_markup=markup if media["caption"] else None)
-            else:
-                await send_markdown(bot, r["chat_id"], message, reply_markup=markup)
+            await send_one(bot, r, message, media, shared_markup, translatable)
             done.add(r["chat_id"])
         except TelegramError as exc:
             failures.append(r)
