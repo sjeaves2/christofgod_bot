@@ -11,6 +11,13 @@ and member management.
 
 ## Features
 
+### Button Menu
+- `/start` and `/menu` show a menu of buttons, so members don't need to type commands:
+  📅 Events, 📢 Announcements, 🗓 Book an appointment, 📋 My appointments,
+  🙏 Prayer request, 💝 Donate, ❓ Help, and ⚙️ Settings (language, time zone,
+  notifications, privacy)
+- Each button does exactly what its command does; `/help` still lists every command
+
 ### Event Notifications
 - Automatically computes upcoming **God's Holy Convocations** from the Hebrew calendar
   and sends reminders 90 minutes before each service
@@ -157,7 +164,8 @@ Convocation events follow the Hebrew calendar. Service times and notification wi
 ### User Commands
 | Command | Description |
 |---|---|
-| `/start` | Register with the bot and display available commands |
+| `/start` | Register with the bot and show the button menu |
+| `/menu` | Show the button menu |
 | `/help` | Show available commands; `/help <command>` explains one |
 | `/events` | List upcoming events in the next 30 days |
 | `/exportcalendar` | Download an ICS file of all upcoming events |
@@ -216,6 +224,7 @@ christofgod_bot/
 ├── bot.py                  # Entry point: builds the application, registers handlers
 ├── handlers/               # One module per feature area
 │   ├── user_basics.py      # /start, /help, /events, /settimezone, /language, admin lists
+│   ├── menu.py             # /menu and the button menu under the /start welcome
 │   ├── appointments.py     # Appointment requests, responses, rescheduling, /myappointments
 │   ├── notifications.py    # Event reminder delivery and scheduling
 │   ├── events_admin.py     # /addevent, /modifyevent, /deleteevent

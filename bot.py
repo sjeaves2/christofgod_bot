@@ -152,6 +152,7 @@ from handlers.board import (
     cmd_setboardofficer,
     purge_deleted_board_items,
 )
+from handlers.menu import cmd_menu, menu_callback_handler
 from handlers.stats import cmd_stats
 from handlers.worship import song_list_conversation, stale_button_handler
 
@@ -486,6 +487,7 @@ async def _alert_on_bad_service_links(app: Application) -> None:
 #: people cannot open. /help assembles the per-role lists instead.
 PUBLIC_COMMANDS: list[BotCommand] = [
     BotCommand("start", "Register and show welcome"),
+    BotCommand("menu", "Show the button menu"),
     BotCommand("help", "Show available commands"),
     BotCommand("events", "Upcoming events (next 30 days)"),
     BotCommand("exportcalendar", "Download ICS calendar file"),
@@ -693,6 +695,7 @@ def main() -> None:
     app.add_handler(CommandHandler("sharecontact", cmd_sharecontact))
     app.add_handler(MessageHandler(filters.CONTACT, handle_contact))
     app.add_handler(CommandHandler("stop", cmd_stop))
+    app.add_handler(CommandHandler("menu", cmd_menu))
     app.add_handler(CommandHandler("help", cmd_help))
     app.add_handler(CommandHandler("events", cmd_events))
     app.add_handler(CommandHandler("exportcalendar", cmd_export_calendar))
@@ -739,6 +742,10 @@ def main() -> None:
         myappt_callback, pattern=f"^{re.escape(CB_MYAPPT_PREFIX)}"))
 
     app.add_handler(prayer_conversation())
+    # After prayer, the last of the four conversations a menu button opens
+    # (appointment, settimezone, language are above), so each of them is
+    # offered its own button first. This takes every other menu: press.
+    app.add_handler(menu_callback_handler())
     app.add_handler(respond_prayer_conversation())
     app.add_handler(CommandHandler("prayerrequests", cmd_prayerrequests))
     app.add_handler(CommandHandler("dismissprayer", cmd_dismissprayer))

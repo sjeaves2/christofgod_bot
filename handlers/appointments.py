@@ -54,6 +54,7 @@ from telegram.ext import (
 )
 
 from handlers.shared import cancel_conversation
+from handlers.menu import menu_entry
 
 logger = logging.getLogger(__name__)
 
@@ -2282,7 +2283,8 @@ def appointment_conversation() -> ConversationHandler:
     picker_stale_button_handler(), registered after this in bot.py.
     """
     return ConversationHandler(
-        entry_points=[CommandHandler("appointment", cmd_appointment)],
+        entry_points=[CommandHandler("appointment", cmd_appointment),
+                      menu_entry("appointment", cmd_appointment)],
         states={
             AP_OFFICIAL: _tapped(ap_official, CB_APSEL_PREFIX),
             AP_DATE: _tapped(ap_pick, CB_APCAL_PREFIX) + _typed(ap_typed_instead),

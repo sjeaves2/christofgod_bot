@@ -53,6 +53,7 @@ from telegram.ext import (
 )
 
 from handlers.shared import cancel_conversation
+from handlers.menu import menu_entry
 from telegram.helpers import escape_markdown
 
 logger = logging.getLogger(__name__)
@@ -566,7 +567,8 @@ def prayer_conversation() -> ConversationHandler:
     why it took so long to find.
     """
     return ConversationHandler(
-        entry_points=[CommandHandler("prayer", cmd_prayer)],
+        entry_points=[CommandHandler("prayer", cmd_prayer),
+                      menu_entry("prayer", cmd_prayer)],
         states={
             PR_TEXT: [MessageHandler(filters.TEXT & ~filters.COMMAND, pr_text)],
             PR_CONFIRM: [MessageHandler(filters.TEXT & ~filters.COMMAND, pr_confirm)],

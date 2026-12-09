@@ -53,6 +53,7 @@ from telegram.ext import (
     filters,
 )
 
+from handlers.menu import menu_entry, send_menu
 from handlers.shared import cancel_conversation
 from telegram.helpers import escape_markdown
 
@@ -150,16 +151,35 @@ def _commands_text(lang: str, is_adm: bool, is_prayer: bool = False,
     help surface at all, which is how /enable_appt_proxies came to be
     documented nowhere in the bot.
     """
-    text = t("user_commands", lang)
+    return "\n\n".join(
+        [t("user_commands", lang), *_role_blocks(is_adm, is_prayer, is_board, is_official)])
+
+
+def _role_blocks(is_adm: bool, is_prayer: bool, is_board: bool, is_official: bool) -> list[str]:
+    blocks = []
     if is_adm:
-        text += "\n\n" + ADMIN_COMMANDS_TEXT
+        blocks.append(ADMIN_COMMANDS_TEXT)
     if is_prayer:
-        text += "\n\n" + PRAYER_COMMANDS_TEXT
+        blocks.append(PRAYER_COMMANDS_TEXT)
     if is_board:
-        text += "\n\n" + BOARD_COMMANDS_TEXT
+        blocks.append(BOARD_COMMANDS_TEXT)
     if is_official:
-        text += "\n\n" + OFFICIAL_COMMANDS_TEXT
-    return text
+        blocks.append(OFFICIAL_COMMANDS_TEXT)
+    return blocks
+
+
+def _welcome_commands(lang: str, is_adm: bool, is_prayer: bool, is_board: bool,
+                      is_official: bool) -> str:
+    """What /start shows under the greeting: a pointer to the menu, then any role blocks.
+
+    The full member list moved to /help when the button menu arrived
+    (2026-12-09) — the menu below the welcome IS the member list now, and a
+    fifteen-line list above it would only push the buttons off the screen.
+    Role blocks stay: an admin or official has no buttons for their commands,
+    and /start is where an official first learns about /sharecontact.
+    """
+    return "\n\n".join(
+        [t("start_menu_hint", lang), *_role_blocks(is_adm, is_prayer, is_board, is_official)])
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -198,9 +218,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
 
     is_adm = permissions.is_admin(update)
-    cmd_text = _commands_text(lang, is_adm, permissions.is_prayer_admin(update),
-                              await permissions.is_board_officer(update),
-                              permissions._is_known_official(uid, uname))
+    cmd_text = _welcome_commands(lang, is_adm, permissions.is_prayer_admin(update),
+                                 await permissions.is_board_officer(update),
+                                 permissions._is_known_official(uid, uname))
 
     await reply_markdown(update.message, t("welcome", lang, bot_name=BOT_DISPLAY_NAME,
         commands=cmd_text),
@@ -214,6 +234,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     follow_up = DEEP_LINK_FOLLOW_UPS.get(payload)
     if follow_up is not None:
         await follow_up(update, context)
+
+    # Last, so it sits at the bottom of the chat, under whatever was asked for.
+    await send_menu(update.message, lang)
 
 
 async def cmd_sharecontact(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -886,7 +909,8 @@ def set_timezone_conversation() -> ConversationHandler:
     handful of zones, and anyone outside them types their own.
     """
     return ConversationHandler(
-        entry_points=[CommandHandler("settimezone", cmd_settimezone)],
+        entry_points=[CommandHandler("settimezone", cmd_settimezone),
+                      menu_entry("settimezone", cmd_settimezone)],
         states={
             TZ_SELECT: [
                 CallbackQueryHandler(tz_button, pattern=f"^{re.escape(CB_TZ_PREFIX)}"),
@@ -904,7 +928,8 @@ def language_conversation() -> ConversationHandler:
     Taps only: the set is fixed and small, so there is nothing to type.
     """
     return ConversationHandler(
-        entry_points=[CommandHandler("language", cmd_language)],
+        entry_points=[CommandHandler("language", cmd_language),
+                      menu_entry("language", cmd_language)],
         states={
             LANG_SELECT: [
                 CallbackQueryHandler(lang_select,
