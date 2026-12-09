@@ -13,6 +13,7 @@ STRINGS: dict[str, str] = {
     "user_commands": (
         "*Imiyalo etholakalayo:*\n"
         "/help — bonisa lo mlayezo\n"
+        "/menu — bonisa imenyu yezinkinobho\n"
         "/events — imicimbi ezayo (izinsuku ezingu-30 ezizayo)\n"
         "/exportcalendar — landa ifayela lekhalenda le-ICS\n"
         "/appointment — cela umhlangano nesikhulu sebandla\n"
@@ -28,6 +29,24 @@ STRINGS: dict[str, str] = {
         "/announcements — buka izimemezelo zamanje\n"
         "/stop — yekisa ukubhalisa ezaziswayweni"
     ),
+    "start_menu_hint": (
+        "Thepha inkinobho ngezansi ukuze uqale, "
+        "noma uthumele /help ukuze ubone yonke imiyalo."
+    ),
+    "menu_prompt": "Ungathanda ukwenzani?",
+    "menu_btn_events": "📅 Imicimbi",
+    "menu_btn_announcements": "📢 Izaziso",
+    "menu_btn_appointment": "🗓 Bhuka isikhathi",
+    "menu_btn_myappointments": "📋 Izikhathi zami",
+    "menu_btn_prayer": "🙏 Isicelo somthandazo",
+    "menu_btn_donate": "💝 Nikela",
+    "menu_btn_settings": "⚙️ Izilungiselelo",
+    "menu_btn_help": "❓ Usizo",
+    "menu_btn_language": "🌐 Ulimi",
+    "menu_btn_timezone": "🕒 Izoni yesikhathi",
+    "menu_btn_notifications": "🔔 Izaziso zesikhumbuzo",
+    "menu_btn_privacy": "🔒 Ubumfihlo",
+    "menu_btn_back": "⬅️ Emuva",
     "share_contact_prompt": (
         "Ukuze wenze umuzwa wakho ube ngowakho, sicela wabelane ngoxhumana naye "
         "(thepha inkinobho engezansi). Ungathepha okuthi Yeqa uma ungathandi."

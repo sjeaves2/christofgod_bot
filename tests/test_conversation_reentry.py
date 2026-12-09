@@ -117,6 +117,61 @@ class TestReentryDoesNotLetAnEntryPointHijackLiveTaps:
         return {getattr(getattr(h, "callback", None), "__name__", "?")
                 for h in handlers}
 
+    @staticmethod
+    def _exact_literal(handler):
+        """The one callback_data `handler` accepts, if its pattern is `^literal$`.
+
+        None for anything broader — a prefix, a wildcard, no pattern at all.
+        """
+        import re
+        pattern = getattr(getattr(handler, "pattern", None), "pattern", None)
+        if not isinstance(pattern, str):
+            return None
+        m = re.fullmatch(r"\^(.*)\$", pattern, re.S)
+        if m is None:
+            return None
+        literal = re.sub(r"\\(.)", r"\1", m.group(1))
+        return literal if re.escape(literal) == m.group(1) else None
+
+    @classmethod
+    def _provably_disjoint(cls, entry, state_handlers) -> bool:
+        """The SECOND safe shape, added with the button menu (2026-12-09).
+
+        An entry point matching exactly one callback_data cannot shadow a
+        state handler unless that handler would accept the same string. The
+        menu's `^menu:appointment$` and friends are this shape: a conversation
+        step never draws a menu: button, so nothing live is taken.
+        A state CallbackQueryHandler with no pattern accepts everything, so it
+        is never disjoint.
+        """
+        from telegram.ext import CallbackQueryHandler
+
+        literal = cls._exact_literal(entry)
+        if literal is None:
+            return False
+        for h in state_handlers:
+            if not isinstance(h, CallbackQueryHandler):
+                continue
+            if h.pattern is None or not isinstance(h.pattern.pattern, str):
+                return False
+            if h.pattern.match(literal):
+                return False
+        return True
+
+    def test_an_exact_entry_point_is_disjoint_only_from_what_it_cannot_match(self):
+        """Guards _provably_disjoint itself, both ways."""
+        from telegram.ext import CallbackQueryHandler
+
+        async def cb(u, c):
+            return None
+
+        exact = CallbackQueryHandler(cb, pattern="^menu:prayer$")
+        assert self._provably_disjoint(exact, [CallbackQueryHandler(cb, pattern="^pr:")])
+        assert not self._provably_disjoint(exact, [CallbackQueryHandler(cb, pattern="^menu:")])
+        assert not self._provably_disjoint(exact, [CallbackQueryHandler(cb)])
+        prefix = CallbackQueryHandler(cb, pattern="^menu:")
+        assert not self._provably_disjoint(prefix, [CallbackQueryHandler(cb, pattern="^pr:")])
+
     def test_the_sweep_sees_the_wiring(self):
         """Guards the test below against passing vacuously."""
         assert len(_built_conversations()) >= 10
@@ -130,11 +185,13 @@ class TestReentryDoesNotLetAnEntryPointHijackLiveTaps:
                        if isinstance(h, CallbackQueryHandler)]
             if not entries or not conv.allow_reentry:
                 continue
-            entry_cbs = self._callback_names(entries)
-            state_cbs = set()
-            for handlers in conv.states.values():
-                state_cbs |= self._callback_names(handlers)
-            hijackable = entry_cbs - state_cbs
+            state_handlers = [h for hs in conv.states.values() for h in hs]
+            state_cbs = self._callback_names(state_handlers)
+            hijackable = {
+                name for h in entries
+                for name in self._callback_names([h])
+                if name not in state_cbs and not self._provably_disjoint(h, state_handlers)
+            }
             if hijackable:
                 label = ",".join(sorted(
                     x for h in conv.entry_points

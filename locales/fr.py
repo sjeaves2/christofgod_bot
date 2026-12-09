@@ -10,6 +10,7 @@ STRINGS: dict[str, str] = {
     "user_commands": (
         "*Commandes disponibles :*\n"
         "/help — afficher ce message\n"
+        "/menu — afficher le menu de boutons\n"
         "/events — événements à venir (30 prochains jours)\n"
         "/exportcalendar — télécharger un fichier de calendrier ICS\n"
         "/appointment — demander un rendez-vous avec un responsable de l'église\n"
@@ -25,6 +26,24 @@ STRINGS: dict[str, str] = {
         "/announcements — voir les annonces en cours\n"
         "/stop — vous désabonner des notifications"
     ),
+    "start_menu_hint": (
+        "Touchez un bouton ci-dessous pour commencer, "
+        "ou envoyez /help pour voir toutes les commandes."
+    ),
+    "menu_prompt": "Que souhaitez-vous faire ?",
+    "menu_btn_events": "📅 Événements",
+    "menu_btn_announcements": "📢 Annonces",
+    "menu_btn_appointment": "🗓 Prendre rendez-vous",
+    "menu_btn_myappointments": "📋 Mes rendez-vous",
+    "menu_btn_prayer": "🙏 Demande de prière",
+    "menu_btn_donate": "💝 Faire un don",
+    "menu_btn_settings": "⚙️ Paramètres",
+    "menu_btn_help": "❓ Aide",
+    "menu_btn_language": "🌐 Langue",
+    "menu_btn_timezone": "🕒 Fuseau horaire",
+    "menu_btn_notifications": "🔔 Notifications",
+    "menu_btn_privacy": "🔒 Confidentialité",
+    "menu_btn_back": "⬅️ Retour",
     "share_contact_prompt": (
         "Pour personnaliser votre expérience, veuillez partager votre contact "
         "(appuyez sur le bouton ci-dessous). Vous pouvez appuyer sur Ignorer "
