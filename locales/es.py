@@ -30,6 +30,15 @@ STRINGS: dict[str, str] = {
         "Toque un botón abajo para comenzar, "
         "o envíe /help para ver todos los comandos."
     ),
+    "digest_festival_passover": "la Pascua y la Fiesta de los Panes sin Levadura",
+    "digest_festival_shavuot": "Shavuot",
+    "digest_festival_high_holy_days": "las Fiestas Solemnes",
+    "digest_and": " y ",
+    "digest_heads_up_title": "🗓 *En tres semanas: {festival}*",
+    "digest_heads_up_intro": "Estos son los servicios, para que pueda planificar:",
+    "digest_weekly_title": "🗓 *Esta semana: {festival}*",
+    "digest_weekly_intro": "Servicios de la próxima semana (⭐️ indica los servicios de la fiesta):",
+    "digest_footer": "Seguirá recibiendo el recordatorio habitual antes de cada servicio.",
     "menu_prompt": "¿Qué desea hacer?",
     "menu_btn_events": "📅 Eventos",
     "menu_btn_announcements": "📢 Anuncios",

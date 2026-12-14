@@ -130,6 +130,7 @@ grants no access to anyone outside it.
 | Announcements | Deleted 30 days after they expire |
 | Board compliance items | Kept while the obligation recurs, so each renewal has its history; a deleted item is removed after 90 days |
 | Prayer requests | The text is deleted as soon as the request is answered or closed; the short record 30 days later |
+| Which festival digests were sent to you | Deleted within 3 days of each digest |
 | Activity records | 90 days, then automatically deleted |
 | Technical logs | 45 days, then automatically deleted |
 

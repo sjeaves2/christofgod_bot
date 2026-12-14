@@ -59,6 +59,7 @@ data/notification_state.yaml
 
 # Discovered group/channel memberships (for /broadcast)
 data/known_groups.yaml
+data/digest_state.yaml
 
 # Coverage output
 .coverage

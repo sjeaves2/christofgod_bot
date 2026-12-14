@@ -40,6 +40,9 @@ board_items_cache = FileCache(DATA_DIR / "board_items.yaml", round_trip=True)
 # family crises in members' own words. The request TEXT is deleted the moment a
 # request is answered or dismissed, leaving only a stub; see handlers/prayer.py.
 prayer_cache = FileCache(DATA_DIR / "prayer_requests.yaml")
+# Which chats each festival digest reached (handlers/digest.py). Entries are
+# deleted when their digest expires, so chat ids are kept for days only.
+digest_state_cache = FileCache(DATA_DIR / "digest_state.yaml")
 
 # ---------------------------------------------------------------------------
 # Accessors
@@ -107,6 +110,15 @@ async def _load_notif_state() -> dict[str, Any]:
 
 async def _save_notif_state(states: dict[str, Any]) -> None:
     await notif_state_cache.save({"states": states})
+
+
+async def load_digest_state() -> dict[str, Any]:
+    data = await digest_state_cache.get()
+    return dict((data or {}).get("digests") or {})
+
+
+async def save_digest_state(digests: dict[str, Any]) -> None:
+    await digest_state_cache.save({"digests": digests})
 
 
 async def _load_known_groups() -> dict[str, Any]:

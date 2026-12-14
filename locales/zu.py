@@ -33,6 +33,15 @@ STRINGS: dict[str, str] = {
         "Thepha inkinobho ngezansi ukuze uqale, "
         "noma uthumele /help ukuze ubone yonke imiyalo."
     ),
+    "digest_festival_passover": "iPhasika noMkhosi weSinkwa Esingenamvubelo",
+    "digest_festival_shavuot": "iShavuot",
+    "digest_festival_high_holy_days": "iMikhosi Engcwele Emikhulu",
+    "digest_and": " ne-",
+    "digest_heads_up_title": "🗓 *Emasontweni amathathu: {festival}*",
+    "digest_heads_up_intro": "Nazi izinkonzo, ukuze uhlele kusenesikhathi:",
+    "digest_weekly_title": "🗓 *Kuleli sonto: {festival}*",
+    "digest_weekly_intro": "Izinkonzo zesonto elizayo (⭐️ ikhombisa izinkonzo zomkhosi):",
+    "digest_footer": "Uzosathola isikhumbuzo esivamile ngaphambi kwenkonzo ngayinye.",
     "menu_prompt": "Ungathanda ukwenzani?",
     "menu_btn_events": "📅 Imicimbi",
     "menu_btn_announcements": "📢 Izaziso",

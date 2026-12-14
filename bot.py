@@ -152,6 +152,7 @@ from handlers.board import (
     cmd_setboardofficer,
     purge_deleted_board_items,
 )
+from handlers.digest import festival_digest_job
 from handlers.menu import cmd_menu, menu_callback_handler
 from handlers.stats import cmd_stats
 from handlers.worship import song_list_conversation, stale_button_handler
@@ -570,6 +571,17 @@ def _register_jobs(app: Application) -> None:
         interval=timedelta(minutes=1),
         first=timedelta(seconds=45),
         name="scheduled_announcements",
+    )
+
+    # Festival digests (handlers/digest.py): a heads-up three weeks before
+    # each festival, and a Sunday 9:00 list in festival weeks. Every 10
+    # minutes is plenty for a 9:00 send, and each digest records who it
+    # reached, so a restart neither loses nor repeats one.
+    app.job_queue.run_repeating(
+        festival_digest_job,
+        interval=timedelta(minutes=10),
+        first=timedelta(seconds=90),
+        name="festival_digest",
     )
 
     # Appointment reminder DMs (24h and 2h before each confirmed appointment).
