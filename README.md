@@ -30,6 +30,11 @@ and member management.
 - Supports administrator-added **special events** on a one-time or recurring basis
 - Urgent announcements (e.g. venue changes) can be attached to any service and are
   included in the outgoing notification
+- **Festival digests** for Passover and the Feast of Unleavened Bread, Shavuot, and
+  the High Holy Days: a heads-up three weeks before each festival listing all its
+  services, and a list every Sunday at 9:00 AM in festival weeks of every service
+  in the week ahead (festival services marked ⭐️). Sent to the festival's group
+  chats and to members who turned on Holy Convocation reminders
 
 ### Appointment Requests
 - Congregants can request a meeting with a church official through the bot
@@ -227,6 +232,7 @@ christofgod_bot/
 │   ├── menu.py             # /menu and the button menu under the /start welcome
 │   ├── appointments.py     # Appointment requests, responses, rescheduling, /myappointments
 │   ├── notifications.py    # Event reminder delivery and scheduling
+│   ├── digest.py           # Festival digests: heads-up and festival-week lists
 │   ├── events_admin.py     # /addevent, /modifyevent, /deleteevent
 │   ├── announcements.py    # Congregation announcements
 │   ├── prayer.py           # Prayer requests and prayer-admin replies
@@ -374,6 +380,7 @@ detects file changes and reloads the cache within 60 seconds automatically.
 | `data/board_items.yaml.example` | Safe template for the repo | ✅ (placeholders only) |
 | `data/notification_state.yaml` | Notification retry state | ❌ (contains chat IDs) |
 | `data/known_groups.yaml` | Groups the bot belongs to, for announcement pushes | ❌ (contains chat IDs) |
+| `data/digest_state.yaml` | Which chats each festival digest reached | ❌ (contains chat IDs) |
 
 ---
 
