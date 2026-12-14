@@ -72,6 +72,39 @@ class TestEventCategory:
         assert common._event_category({"type": "special"}) == "special"
 
 
+class TestRealSpecialEventsAreCategorised:
+    """Through events._merge_special_events, not a hand-built dict.
+
+    TestEventCategory above passed for months while the real path never set
+    `special_id`, so Sunday Morning Prayer was filed under "special": members
+    who chose "Sunday Morning Prayer" in /notifications never got it, and
+    "Special events" members got it instead. Found 2026-12-14 with no
+    preferences set yet, so nobody had missed a reminder.
+    """
+
+    @staticmethod
+    def _categories(defn):
+        import events
+        return {common._event_category(e)
+                for e in events._merge_special_events([defn], {}, days_ahead=14)}
+
+    def test_weekly_sunday_morning_prayer(self):
+        defn = {"id": "sunday_morning_prayer", "name": "Sunday Morning Prayer",
+                "type": "weekly", "weekday": 6, "time": "06:00"}
+        assert self._categories(defn) == {"sunday_prayer"}
+
+    def test_a_one_off_with_that_id_too(self):
+        day = (common.now_tz() + timedelta(days=3)).date().isoformat()
+        defn = {"id": "sunday_morning_prayer", "name": "Sunday Morning Prayer",
+                "type": "once", "date": day, "time": "06:00"}
+        assert self._categories(defn) == {"sunday_prayer"}
+
+    def test_any_other_special_stays_special(self):
+        defn = {"id": "bible_study", "name": "Bible Study",
+                "type": "weekly", "weekday": 2, "time": "19:00"}
+        assert self._categories(defn) == {"special"}
+
+
 class TestUserNotifPrefs:
     def test_none_record(self):
         assert common.user_notif_prefs(None) == set()

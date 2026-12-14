@@ -49,6 +49,11 @@ def _merge_special_events(
                             "key": key,
                             "name": defn["name"],
                             "type": "special",
+                            # What common._event_category keys on: without it
+                            # Sunday Morning Prayer was filed as "special", so
+                            # members who chose it in /notifications never got
+                            # it, and "Special events" members got it instead.
+                            "special_id": defn["id"],
                             "service_time": svc_dt,
                             "notification_time": notif_dt,
                             "duration_minutes": defn.get("duration_minutes", 60),
@@ -77,6 +82,7 @@ def _merge_special_events(
                     "key": defn["id"],
                     "name": defn["name"],
                     "type": "special",
+                    "special_id": defn["id"],
                     "service_time": svc_dt,
                     "notification_time": notif_dt,
                     "duration_minutes": defn.get("duration_minutes", 60),
