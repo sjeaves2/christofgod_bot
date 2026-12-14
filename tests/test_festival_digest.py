@@ -27,8 +27,8 @@ from hebrew_calendar import (  # noqa: E402
 from localization import AVAILABLE_LANGUAGES, t  # noqa: E402
 from settings import TZ  # noqa: E402
 
-GROUP = -1009990001
-OTHER_GROUP = -1009990002
+GROUP = -999000101  # synthetic 999… range; see test_no_secrets_committed
+OTHER_GROUP = -999000102
 
 
 def _local(y, m, d, h=0, mi=0):
