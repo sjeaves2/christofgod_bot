@@ -167,19 +167,21 @@ class TestDelivery:
         assert bot.sent == []
         assert store.saves == 0
 
-    async def test_several_due_items_are_all_sent_and_saved_once(self, monkeypatch):
+    async def test_several_due_items_go_as_one_message_and_save_once(self, monkeypatch):
         store = FakeStore(items=[
             _item(id="A", action="First", due=(_today() + timedelta(days=3)).isoformat()),
             _item(id="B", action="Second", due=(_today() + timedelta(days=9)).isoformat()),
         ]).install(monkeypatch)
         bot = FakeBot()
         await hb.board_notice_job(_ctx(bot))
-        assert len(bot.sent) == 4, "two items × two officers"
+        assert sorted(recipients(bot)) == [111, 222], "one message per officer"
+        assert all("First" in t and "Second" in t for _c, t, _m in bot.sent)
+        assert all(i["last_notified"] == _today().isoformat() for i in store.items)
         assert store.saves == 1, "the file is one document; save it once"
 
     async def test_notices_arrive_soonest_deadline_first(self, monkeypatch):
-        """Four messages at 6am are a priority list, so their order is part of
-        the message. bi.pending() sorts; notice_due() alone would leave them in
+        """The combined notice is a priority list, so its order is part of the
+        message. bi.pending() sorts; notice_due() alone would leave them in
         file order, which is the order they happened to be added in."""
         FakeStore(items=[
             _item(id="L", action="Later one",
@@ -189,9 +191,10 @@ class TestDelivery:
         ], officers=(111,)).install(monkeypatch)
         bot = FakeBot()
         await hb.board_notice_job(_ctx(bot))
-        order = [t for _c, t, _m in bot.sent]
-        assert len(order) == 2
-        assert "Sooner one" in order[0] and "Later one" in order[1]
+        (_c, text, markup), = bot.sent
+        assert text.index("1. Sooner one") < text.index("2. Later one")
+        labels = [row[0].text for row in markup.inline_keyboard]
+        assert labels == ["✅ 1. Sooner one", "✅ 2. Later one"]
 
     async def test_an_empty_store_does_nothing(self, monkeypatch):
         store = FakeStore(items=[]).install(monkeypatch)
@@ -251,17 +254,14 @@ class TestFailureHandling:
 
         bot = FakeBot()
         original = bot.send_message
-        calls = {"n": 0}
 
         async def flaky(chat_id, text, **kwargs):
-            calls["n"] += 1
             if "First" in text:
                 raise TelegramError("transient")
             return await original(chat_id, text, **kwargs)
 
         bot.send_message = flaky
         await hb.board_notice_job(_ctx(bot))
-        assert calls["n"] == 2, "the second item was never attempted"
         assert len(bot.sent) == 1
         assert "Second" in bot.sent[0][1]
         by_id = {i["id"]: i for i in store.items}
@@ -306,20 +306,23 @@ class TestNoticeButton:
         bot = FakeBot()
         await hb.board_notice_job(_ctx(bot))
         markup = bot.sent[0][2]
-        assert markup is not None
-        assert markup.inline_keyboard[0][0].url == "https://example.test/renew"
+        done, link = markup.inline_keyboard[0]
+        assert done.text == "✅ Mark completed"
+        assert link.url == "https://example.test/renew"
 
-    async def test_no_link_means_no_button(self, monkeypatch):
+    async def test_no_link_means_only_the_done_button(self, monkeypatch):
         FakeStore(items=[_item(url="")]).install(monkeypatch)
         bot = FakeBot()
         await hb.board_notice_job(_ctx(bot))
-        assert bot.sent[0][2] is None
+        (button,), = bot.sent[0][2].inline_keyboard
+        assert button.url is None and button.callback_data.startswith("bi:ndone:")
 
     def test_an_unacceptable_link_never_becomes_a_button(self):
         """Telegram rejects the ENTIRE message over a bad button url, so the
         notice would simply never arrive."""
         for bad in ("zoom.us/j/1", "ask Pastor", "https://ex ample.test", None, ""):
-            assert hb.notice_markup(_item(url=bad)) is None, bad
+            (button,), = hb.notice_markup([_item(url=bad)]).inline_keyboard
+            assert button.url is None, bad
 
     def test_an_unacceptable_link_is_shown_as_text_instead(self):
         """An officer pasted it for a reason; dropping it silently is worse."""

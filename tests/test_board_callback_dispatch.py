@@ -169,6 +169,7 @@ async def _run_one(verb: str, items) -> str:
     store = _Store(items)
     ctx = MagicMock()
     ctx.bot = MagicMock()
+    ctx.bot.send_message = AsyncMock()
     ctx.user_data = {}
     upd = _cb_update(f"{hb.CB_BOARD_PREFIX}{verb}")
 
@@ -176,14 +177,18 @@ async def _run_one(verb: str, items) -> str:
         state = await hb.board_callback(upd, ctx)
 
     edit = upd.callback_query.edit_message_text
-    if edit.await_args is None:
+    sent = ctx.bot.send_message.await_args
+    if edit.await_args is None and sent is not None:
+        # The notice verbs leave the notice alone and send a new message.
+        text, markup = f"<NEW MESSAGE> {sent.args[1]}", sent.kwargs.get("reply_markup")
+    elif edit.await_args is None:
         text, markup = "<nothing sent>", None
     else:
         args, kwargs = edit.await_args
         text = args[0] if args else kwargs.get("text", "")
         markup = kwargs.get("reply_markup")
 
-    return (f"{verb} -> state={_STATES.get(state, repr(state))} "
+    return _ISO_DATE.sub("<DATE>", f"{verb} -> state={_STATES.get(state, repr(state))} "
             f"saved={store.saves} "
             f"user_data={sorted(ctx.user_data) or '-'} "
             f"buttons=[{_buttons(markup)}] "
@@ -221,6 +226,16 @@ def _cases() -> list[tuple[str, list]]:
     cases += [
         (f"ef_bogus:{ITEM_ID}", pending),   # unknown field -> back to the item
         (f"wat:{ITEM_ID}", pending),        # unknown verb -> the fall-through
+    ]
+    # The ✅ button on a 6am notice: `<verb>:<id>:<due date it was sent for>`.
+    due = pending[0]["due"]
+    cases += [
+        ("ncancel", pending),
+        (f"ndone:{ITEM_ID}:{due}", pending),
+        (f"ndone:{ITEM_ID}:2001-01-01", pending),   # from an earlier cycle
+        (f"ndone:{ITEM_ID}:{due}", []),             # the item is gone
+        (f"ndoney:{ITEM_ID}:{due}", pending),
+        (f"ndoney:{ITEM_ID}:2001-01-01", pending),
     ]
     return cases
 
@@ -291,7 +306,7 @@ def test_every_verb_in_the_router_is_covered():
     out of the source; the tables are the better source and the reason the
     regex version is gone.
     """
-    in_tables = set(hb._QUEUE_VERBS) | set(hb._ITEM_VERBS)
+    in_tables = set(hb._QUEUE_VERBS) | set(hb._ITEM_VERBS) | set(hb._NOTICE_VERBS)
     covered = {v.partition(":")[0] for v, _ in _cases()}
     missing = in_tables - covered
     assert not missing, f"board_callback verbs with no case pinned: {missing}"
@@ -307,8 +322,8 @@ def test_the_tables_are_populated():
 def test_the_two_tables_are_disjoint():
     """A verb in both would be answered by the queue table and the item one
     would never run — silently, since the queue table is consulted first."""
-    overlap = set(hb._QUEUE_VERBS) & set(hb._ITEM_VERBS)
-    assert not overlap, f"verb in both tables: {overlap}"
+    tables = [set(hb._QUEUE_VERBS), set(hb._ITEM_VERBS), set(hb._NOTICE_VERBS)]
+    assert len(set.union(*tables)) == sum(map(len, tables)), "a verb is in two tables"
 
 
 def test_every_editable_field_has_a_handler():

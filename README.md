@@ -97,6 +97,11 @@ and member management.
 - Board officers track the corporation's filing and renewal deadlines with
   `/boarditems` and `/addboarditem`, and can download them as a calendar file
 - The bot sends each officer daily notices as a deadline approaches
+- Items due a notice on the same morning arrive as one message, and each has a
+  **✅ button** to mark it completed. The button is tied to that deadline, so an old
+  notice can't complete the next renewal
+- When an officer completes an item or sets its next due date, the other officers
+  are told
 
 ### Calendar Export
 - Users can download an **ICS file** containing all upcoming events (convocations,
