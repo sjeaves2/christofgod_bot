@@ -46,7 +46,7 @@ from ics_generator import board_items_to_ics
 from permissions import admin_only, board_officer_only, user_info
 from settings import TZ, activity
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
-from telegram.error import TelegramError
+from telegram.error import Forbidden, TelegramError
 from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
@@ -351,18 +351,57 @@ async def _bi_done(tap: _Tap, item: dict) -> int:
     return BI_MENU
 
 
+async def _tell_other_officers(bot, actor_id: int, text: str) -> None:
+    """Send `text` to every board officer except the one who just acted.
+
+    Call it only AFTER the change is saved. Each send stands alone: one officer
+    blocking the bot costs neither the others their message nor the change.
+    """
+    for chat_id in await permissions.board_officer_chat_ids():
+        if chat_id == actor_id:
+            continue
+        try:
+            await send_markdown(bot, chat_id, text)
+        except TelegramError as exc:
+            logger.warning("Board update to %s failed: %s", chat_id, exc)
+
+
+def _awaiting_next_due(tap: _Tap, item: dict | None) -> bool:
+    """Whether THIS officer just completed the item and is being asked for its
+    next due date — so a double tap must not end that question."""
+    return (item is not None and bi.status_of(item) == bi.STATUS_COMPLETED
+            and tap.context.user_data.get("bi_next_due_id") == tap.item_id)
+
+
 async def _bi_done_yes(tap: _Tap, item: dict) -> int:
+    if _awaiting_next_due(tap, item):
+        return BI_NEXT_DUE
+    if bi.status_of(item) != bi.STATUS_PENDING:
+        # Another officer got there first. Completing it again would add a
+        # second entry to its renewal history.
+        await edit_markdown(tap.query, _no_longer_pending(item),
+                            reply_markup=_back_to_list())
+        return BI_MENU
     bi.complete(item, tap.today, tap.dname)
     await storage.save_board_items(tap.items)
     activity.log_command("boarditems", tap.uid, tap.uname, tap.dname,
                          details=f"completed {tap.item_id}")
     tap.context.user_data["bi_next_due_id"] = tap.item_id
-    await edit_markdown(
-        tap.query,
-        f"✅ *{md(item.get('action'))}* marked completed.\n\n"
-        "Most of these come round again. Send the NEXT due date "
-        "(YYYY-MM-DD) to queue it up now, or /skip to leave it retired — "
-        "you can reopen it any time from *Completed items*.")
+    due = bi.due_date(item)
+    try:
+        await edit_markdown(
+            tap.query,
+            f"✅ *{md(item.get('action'))}* marked completed.\n\n"
+            "Most of these come round again. Send the NEXT due date "
+            "(YYYY-MM-DD) to queue it up now, or /skip to leave it retired — "
+            "you can reopen it any time from *Completed items*.")
+    finally:
+        # Even if that edit failed: it is saved, and the others should know.
+        await _tell_other_officers(
+            tap.context.bot, tap.uid,
+            f"✅ *{md(item.get('action'))}* was marked completed by {md(tap.dname)}.\n"
+            f"It was due {due.isoformat() if due else '?'}. "
+            "No more notices will be sent for this deadline.")
     return BI_NEXT_DUE
 
 
@@ -430,12 +469,99 @@ def _edit_field_handler(field: str):
     return handler
 
 
+# ---------------------------------------------------------------------------
+# Notice verbs — the ✅ button on the 6am notice
+# ---------------------------------------------------------------------------
+
+def _no_longer_pending(item: dict[str, Any] | None) -> str:
+    if item is None:
+        return "That item is no longer on the list."
+    action = md(item.get("action"))
+    if bi.status_of(item) == bi.STATUS_COMPLETED:
+        return (f"✅ *{action}* was already marked completed"
+                f" on {md(item.get('completed_at') or '?')}"
+                f" by {md(item.get('completed_by') or '?')}. Nothing was changed.")
+    return f"*{action}* was deleted from the list. Nothing was changed."
+
+
+def _notice_is_stale(item: dict[str, Any] | None, cycle: str) -> str | None:
+    """Why this notice's ✅ no longer applies, or None if it still does.
+
+    The same notice sits in four officers' chats, and an item keeps its id when
+    it is requeued for its next due date. Without the date check, the second
+    officer to tap an old notice would mark the NEXT renewal as done and the
+    bot would go quiet about it — for years, on some of these.
+    """
+    if item is None or bi.status_of(item) != bi.STATUS_PENDING:
+        return _no_longer_pending(item)
+    due = bi.due_date(item)
+    if due is not None and due.isoformat() == cycle:
+        return None
+    action, now_due = md(item.get("action")), due.isoformat() if due else "not set"
+    past = next((h for h in item.get("history") or [] if str(h.get("due")) == cycle), None)
+    if past:
+        return (f"✅ *{action}* was already completed for {md(cycle)}"
+                f" by {md(past.get('completed_by') or '?')}. It is next due {now_due}."
+                " Nothing was changed.")
+    return (f"The due date of *{action}* has changed since that notice: it was "
+            f"{md(cycle)} and is now {now_due}. Nothing was changed — use "
+            "/boarditems to mark it completed.")
+
+
+async def _bi_notice_done(tap: _Tap, item: dict | None, cycle: str) -> int:
+    """✅ on a notice: ask first, in a NEW message.
+
+    The notice itself is left alone, unlike every other button here: it may
+    list other items the officer still needs to read and act on. Sent to the
+    officer's own chat rather than as a reply, because Telegram can withhold
+    the original message once it is old, and notices are tapped days later.
+    """
+    stale = _notice_is_stale(item, cycle)
+    if stale:
+        await send_markdown(tap.context.bot, tap.uid, stale)
+        return BI_NEXT_DUE if _awaiting_next_due(tap, item) else BI_MENU
+    await send_markdown(
+        tap.context.bot, tap.uid,
+        f"Mark *{md(item.get('action'))}* (due {md(cycle)}) as completed?",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                "✅ Yes, it is done",
+                callback_data=f"{CB_BOARD_PREFIX}ndoney:{tap.item_id}:{cycle}")],
+            [InlineKeyboardButton("Cancel", callback_data=f"{CB_BOARD_PREFIX}ncancel")],
+        ]))
+    return BI_MENU
+
+
+async def _bi_notice_done_yes(tap: _Tap, item: dict | None, cycle: str) -> int:
+    """Checked again: another officer may have confirmed in the meantime."""
+    if _awaiting_next_due(tap, item):
+        return BI_NEXT_DUE
+    stale = _notice_is_stale(item, cycle)
+    if stale:
+        await edit_markdown(tap.query, stale)
+        return BI_MENU
+    return await _bi_done_yes(tap, item)
+
+
+async def _bi_notice_cancel(tap: _Tap) -> int:
+    await edit_markdown(tap.query, "OK, nothing was changed.")
+    return BI_MENU
+
+
+#: Data is `<verb>:<item id>:<due date>`. A third table because these need the
+#: due date, and must answer about a missing item without overwriting a notice.
+_NOTICE_VERBS = {
+    "ndone": _bi_notice_done,
+    "ndoney": _bi_notice_done_yes,
+}
+
 #: Verbs answered before the item is looked up. These carry no id, which is
 #: why they cannot live in the table below: `bi:list` has nothing to find.
 _QUEUE_VERBS = {
     "close": _bi_close,
     "list": _bi_list,
     "completed": _bi_completed,
+    "ncancel": _bi_notice_cancel,
 }
 
 #: Verbs that need the item. Separate table AND a different signature —
@@ -478,6 +604,9 @@ async def board_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     uid, uname, dname = user_info(update)
     verb, _, item_id = query.data[len(CB_BOARD_PREFIX):].partition(":")
+    cycle = ""
+    if verb in _NOTICE_VERBS:
+        item_id, _, cycle = item_id.rpartition(":")
     items = await storage.get_board_items()
     tap = _Tap(query=query, context=context, items=items,
                today=now_tz().date(), item_id=item_id,
@@ -488,6 +617,8 @@ async def board_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return await queue_handler(tap)
 
     item = bi.by_id(items, item_id)
+    if verb in _NOTICE_VERBS:
+        return await _NOTICE_VERBS[verb](tap, item, cycle)
     if item is None:
         # The item was deleted or completed from another officer's phone while
         # this keyboard sat on screen. Say so instead of failing silently.
@@ -673,6 +804,12 @@ async def bi_next_due(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int
         f"♻️ *{md(item.get('action'))}* is queued again for "
         f"{new_due.isoformat()} ({_when(item, today)}).{note}",
         reply_markup=item_keyboard(item))
+    # The bot stays quiet until this date is near, so a mistyped year would go
+    # unseen. Four people reading it is the check on that.
+    await _tell_other_officers(
+        context.bot, uid,
+        f"🔁 *{md(item.get('action'))}* is next due {new_due.isoformat()}, "
+        f"set by {md(dname)}.\n{_when_notices_start(item, today)}")
     return BI_MENU
 
 
@@ -874,67 +1011,137 @@ async def cmd_boardcalendar(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 # ---------------------------------------------------------------------------
 
 
-def render_notice(item: dict[str, Any], today: date) -> str:
-    """The message a board officer receives about one item.
+#: Telegram's message limit is 4096; past this, items are sent one by one.
+NOTICE_TEXT_LIMIT = 4000
+#: Telegram's limit on a button's callback data, in bytes.
+CALLBACK_DATA_LIMIT = 64
 
-    Leads with the deadline, not the action: an officer reading four of these
-    at 6am is deciding what is urgent, and the date is what decides it.
-    """
+
+def _notice_body(item: dict[str, Any], today: date) -> list[str]:
+    """Due date, details and any untappable link — shared by both layouts."""
     due = bi.due_date(item)
-    lines = [
-        "🏛 *Board deadline*\n",
-        f"*{md(item.get('action'))}*\n",
-        f"Due {due.isoformat() if due else '?'} — {_when(item, today)}",
-    ]
+    lines = [f"Due {due.isoformat() if due else '?'} — {_when(item, today)}"]
     if item.get("description"):
         lines.append(f"\n{md(item.get('description'))}")
-    url = is_button_url(item.get("url"))
-    if item.get("url") and not url:
+    if item.get("url") and not is_button_url(item.get("url")):
         lines.append(f"\nLink: {md(item.get('url'))}")
-    lines.append("\n_Mark it done with /boarditems._")
+    return lines
+
+
+def render_notice(item: dict[str, Any], today: date) -> str:
+    """The message a board officer receives about one item."""
+    return "\n".join([
+        "🏛 *Board deadline*\n",
+        f"*{md(item.get('action'))}*\n",
+        *_notice_body(item, today),
+        "\n_Mark it done with the ✅ button or /boarditems._",
+    ])
+
+
+def render_combined_notice(items: list[dict[str, Any]], today: date) -> str:
+    """One message for a morning when several items are due a notice.
+
+    Inside the daily window every item is due every day, so three items due
+    together used to mean three messages a day to each officer. `items` is
+    already soonest first; the numbers match the buttons underneath.
+    """
+    lines = [f"🏛 *Board deadlines* — {len(items)} items, soonest first"]
+    for n, item in enumerate(items, 1):
+        lines.append(f"\n{_urgency(item, today)} *{n}. {md(item.get('action'))}*")
+        lines.extend(_notice_body(item, today))
+    lines.append("\n_Mark one done with its ✅ button or /boarditems._")
     return "\n".join(lines)
 
 
-def notice_markup(item: dict[str, Any]) -> InlineKeyboardMarkup | None:
-    """A tappable button for the item's link, or None if it has none.
+def _done_button(item: dict[str, Any], label: str) -> InlineKeyboardButton | None:
+    """The ✅ button, tied to the due date this notice is about.
 
-    Built only from a url that passed is_button_url. Telegram rejects the
-    ENTIRE message over an unacceptable button url, so a notice carrying a
-    bad one would simply never arrive.
+    The date is there because the item's id outlives the deadline: see
+    _notice_is_stale. None when the data would exceed Telegram's limit (a very
+    long hand-typed id) — Telegram would reject the whole message.
     """
-    url = is_button_url(item.get("url"))
-    return None if not url else InlineKeyboardMarkup(
-        [[InlineKeyboardButton("🔗 Open", url=url)]])
+    due = bi.due_date(item)
+    if due is None or not item.get("id"):
+        return None
+    data = f"{CB_BOARD_PREFIX}ndone:{item['id']}:{due.isoformat()}"
+    # One byte spare, for the "ndoney" button this one leads to.
+    if len(data.encode()) + 1 > CALLBACK_DATA_LIMIT:
+        return None
+    return InlineKeyboardButton(label, callback_data=data)
 
 
-async def _deliver_notice(bot, chat_ids: list[int], item: dict[str, Any],
-                          today: date) -> int:
-    """Send one item's notice to every officer. Returns how many arrived.
+def notice_markup(items: list[dict[str, Any]],
+                  links: bool = True) -> InlineKeyboardMarkup | None:
+    """One row per item: ✅, then 🔗 if it has a link Telegram will accept.
 
-    One officer blocking the bot, or deleting the chat, must not cost the other
-    three their notice — so every send is isolated. The count is what decides
-    whether the item is marked as notified.
+    Telegram rejects the ENTIRE message over an unacceptable button url, so
+    only a url that passed is_button_url is used, and `links=False` leaves them
+    out for the retry when Telegram refuses one anyway.
+    """
+    rows = []
+    for n, item in enumerate(items, 1):
+        many = len(items) > 1
+        done = _done_button(item, f"✅ {n}. {_short(item.get('action'), 28)}"
+                            if many else "✅ Mark completed")
+        row = [done] if done else []
+        url = is_button_url(item.get("url")) if links else None
+        if url:
+            row.append(InlineKeyboardButton(f"🔗 Open {n}" if many else "🔗 Open", url=url))
+        if row:
+            rows.append(row)
+    return InlineKeyboardMarkup(rows) if rows else None
+
+
+async def _send_one_notice(bot, chat_id: int, item: dict[str, Any], today: date) -> bool:
+    """Send one item's notice to one officer. Whether it arrived.
+
+    The deadline matters more than the buttons, so a refused message is retried
+    without its link button, then without any.
     """
     text = render_notice(item, today)
-    markup = notice_markup(item)
-    delivered = 0
-    for chat_id in chat_ids:
+    layouts = [notice_markup([item])]
+    for fallback in (notice_markup([item], links=False), None):
+        if fallback != layouts[-1]:
+            layouts.append(fallback)
+    for markup in layouts:
         try:
-            try:
-                await send_markdown(bot, chat_id, text, reply_markup=markup)
-            except TelegramError:
-                if markup is None:
-                    raise
-                # The button was refused (a url Telegram dislikes despite
-                # passing our check). The deadline matters more than the
-                # button, so resend without it.
-                logger.warning("Board notice button rejected for chat %s; "
-                               "resending without it.", chat_id)
-                await send_markdown(bot, chat_id, text)
-            delivered += 1
+            await send_markdown(bot, chat_id, text, reply_markup=markup)
+            return True
         except TelegramError as exc:
-            logger.warning("Board notice to %s failed: %s", chat_id, exc)
-    return delivered
+            logger.warning("Board notice to %s failed (%s): %s", chat_id,
+                           "with buttons" if markup else "plain", exc)
+            if isinstance(exc, Forbidden):
+                return False
+    return False
+
+
+async def _deliver_notices(bot, chat_ids: list[int], items: list[dict[str, Any]],
+                           today: date) -> set[str]:
+    """Send every due item to every officer. Returns the ids that reached anyone.
+
+    Several items go as one message. If that message is refused or too long,
+    that officer gets them one by one, so one bad item can never cost the
+    others their notice — and one officer blocking the bot never costs the
+    other three theirs.
+    """
+    combined = render_combined_notice(items, today) if len(items) > 1 else ""
+    reached: set[str] = set()
+    for chat_id in chat_ids:
+        if combined and len(combined) <= NOTICE_TEXT_LIMIT:
+            try:
+                await send_markdown(bot, chat_id, combined, reply_markup=notice_markup(items))
+                reached |= {str(i.get("id")) for i in items}
+                continue
+            except Forbidden as exc:
+                logger.warning("Board notice to %s failed: %s", chat_id, exc)
+                continue
+            except TelegramError as exc:
+                logger.warning("Combined board notice to %s failed (%s); "
+                               "sending the items separately.", chat_id, exc)
+        for item in items:
+            if await _send_one_notice(bot, chat_id, item, today):
+                reached.add(str(item.get("id")))
+    return reached
 
 
 async def board_notice_job(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -969,18 +1176,23 @@ async def board_notice_job(context: ContextTypes.DEFAULT_TYPE) -> None:
                        len(due_now))
         return
 
-    sent = 0
-    for item in due_now:
-        delivered = await _deliver_notice(context.bot, chat_ids, item, today)
-        if delivered:
-            bi.mark_notified(item, today)
-            sent += 1
-        else:
+    cycles = {str(i.get("id")): bi.due_date(i) for i in due_now}
+    reached = await _deliver_notices(context.bot, chat_ids, due_now, today)
+    for item_id in cycles:
+        if item_id not in reached:
             logger.warning("Board notice for %s reached nobody; will retry "
-                           "tomorrow.", item.get("id"))
-    if sent:
-        # Saved once for the whole run, not per item: the file is the same
-        # document and a save per item would multiply writes for no gain.
+                           "tomorrow.", item_id)
+    sent = len(reached)
+    if reached:
+        # Read again: an officer can tap ✅ while the others are still being
+        # sent theirs, and saving the list from before would undo it. Only an
+        # item still pending for the same deadline is marked. Saved once for
+        # the whole run — the file is one document.
+        items = await storage.get_board_items()
+        for item in bi.pending(items):
+            item_id = str(item.get("id"))
+            if item_id in reached and bi.due_date(item) == cycles[item_id]:
+                bi.mark_notified(item, today)
         await storage.save_board_items(items)
     activity.log_command("board_notices", 0, None, "system",
                          details=f"{sent}/{len(due_now)} item(s) to "
