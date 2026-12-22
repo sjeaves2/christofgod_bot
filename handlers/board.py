@@ -428,13 +428,33 @@ async def _bi_del(tap: _Tap, item: dict) -> int:
 
 
 async def _bi_del_yes(tap: _Tap, item: dict) -> int:
+    if bi.status_of(item) == bi.STATUS_DELETED:
+        # A second tap, or another officer got there first: nothing to do, and
+        # nobody needs telling twice.
+        await edit_markdown(tap.query, _no_longer_pending(item),
+                            reply_markup=_back_to_list("← Back to the list"))
+        return BI_MENU
+    was = bi.status_of(item)
     bi.soft_delete(item, tap.today, tap.dname)
     await storage.save_board_items(tap.items)
     activity.log_command("boarditems", tap.uid, tap.uname, tap.dname,
                          details=f"deleted {tap.item_id}")
-    await edit_markdown(
-        tap.query, f"🗑 Deleted *{md(item.get('action'))}*.",
-        reply_markup=_back_to_list("← Back to the list"))
+    due = bi.due_date(item)
+    try:
+        await edit_markdown(
+            tap.query, f"🗑 Deleted *{md(item.get('action'))}*.",
+            reply_markup=_back_to_list("← Back to the list"))
+    finally:
+        # Deleting stops the notices, so without this the others would simply
+        # stop hearing about a deadline and not know why.
+        stopped = ("No more notices will be sent for it. "
+                   if was == bi.STATUS_PENDING else "")
+        await _tell_other_officers(
+            tap.context.bot, tap.uid,
+            f"🗑 *{md(item.get('action'))}* was deleted by {md(tap.dname)}.\n"
+            f"It was due {due.isoformat() if due else '?'}. {stopped}"
+            f"If that was a mistake, it can be recovered by hand for "
+            f"{bi.DELETED_PURGE_AFTER_DAYS} days.")
     return BI_MENU
 
 
@@ -744,6 +764,9 @@ async def _apply_edit(update: Update, context: ContextTypes.DEFAULT_TYPE,
             "That item is no longer on the list. /boarditems to start again.")
         return ConversationHandler.END
 
+    # The lead time is compared as the bot reads it: a missing one means the
+    # default, so setting the default explicitly is not news.
+    old = bi.notify_days(item) if field == "notify_days" else item.get(field)
     item[field] = value
     if field == "due":
         # A calendar client that already holds this item ignores an incoming
@@ -765,7 +788,35 @@ async def _apply_edit(update: Update, context: ContextTypes.DEFAULT_TYPE,
         update.message,
         f"✅ Updated *{md(_EDIT_LABELS[field])}*.\n\n{render_item(item, today)}",
         reply_markup=item_keyboard(item))
+    if str(old or "") != str(value or ""):
+        await _tell_other_officers(context.bot, uid,
+                                   _edit_announcement(item, field, old, value, dname, today))
     return BI_MENU
+
+
+def _edit_announcement(item: dict[str, Any], field: str, old: Any, new: Any,
+                       by: str, today: date) -> str:
+    """What the other officers are told about an edit: what it was, what it is.
+
+    The old value is included because the point is a second pair of eyes — a
+    mistyped year in a due date silences an item until that year.
+    """
+    action, who = md(item.get("action")), md(by)
+    if field == "action":
+        return f"✏️ *{md(old)}* was renamed *{action}* by {who}."
+    if field in ("description", "url"):
+        what = ("The details of", "were") if field == "description" else ("The link for", "was")
+        if not new:
+            return f"✏️ {what[0]} *{action}* {what[1]} removed by {who}."
+        return f"✏️ {what[0]} *{action}* {what[1]} changed by {who}:\n{md(new)}"
+    if field == "due":
+        change = f"The due date of *{action}* was changed from {md(old)} to {md(new)}"
+    else:
+        change = (f"The lead time of *{action}* was changed from {md(old)} "
+                  f"to {md(new)} days")
+    after = (f"\n{_when_notices_start(item, today)}"
+             if bi.status_of(item) == bi.STATUS_PENDING else "")
+    return f"✏️ {change} by {who}.{after}"
 
 
 # ---------------------------------------------------------------------------

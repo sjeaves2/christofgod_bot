@@ -143,8 +143,16 @@ jobs:
         #   --ignore-vuln <ID>
         # below WITH A COMMENT saying who accepted it and why. Never silence
         # the whole step.
+        #
+        # Accepted by the maintainer 2026-12-22:
+        #   CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) — Pillow 13.0.0 ImageMath
+        #   integer divide/modulo can crash on INT32_MIN / -1. No fixed release
+        #   yet. The bot never uses ImageMath or opens images: Pillow is here
+        #   only as a dependency of reportlab, and pdf_generator.py draws text
+        #   and shapes. REMOVE this ignore once a fixed Pillow is released.
         run: |
           pip freeze > /tmp/frozen.txt
           python -m venv /tmp/audit-tool
           /tmp/audit-tool/bin/pip install -q pip-audit
-          /tmp/audit-tool/bin/pip-audit -r /tmp/frozen.txt --strict --progress-spinner off
+          /tmp/audit-tool/bin/pip-audit -r /tmp/frozen.txt --strict --progress-spinner off \
+            --ignore-vuln CVE-2026-137940

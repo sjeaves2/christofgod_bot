@@ -100,8 +100,8 @@ and member management.
 - Items due a notice on the same morning arrive as one message, and each has a
   **✅ button** to mark it completed. The button is tied to that deadline, so an old
   notice can't complete the next renewal
-- When an officer completes an item or sets its next due date, the other officers
-  are told
+- When an officer completes, deletes or edits an item, or sets its next due date,
+  the other officers are told
 
 ### Calendar Export
 - Users can download an **ICS file** containing all upcoming events (convocations,
