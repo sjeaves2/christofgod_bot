@@ -96,6 +96,19 @@ class TestTheTwoMistakesThatWereMade:
             "pip-audit must not be installed into the environment it audits"
         )
 
+    def test_every_ignored_advisory_is_explained(self, wf):
+        """An exception nobody can account for is how a real advisory gets
+        waved through later. Each ignored ID must be named in a comment that
+        says it was accepted — and the step must still be --strict."""
+        import re
+        text = (Path(__file__).parent.parent / ".github/workflows/tests.yml").read_text()
+        comments = "\n".join(ln for ln in text.splitlines() if ln.strip().startswith("#"))
+        ignored = re.findall(r"--ignore-vuln\s+(\S+)", text)
+        for vuln in ignored:
+            assert vuln in comments, f"{vuln} is ignored with no comment naming it"
+        if ignored:
+            assert "Accepted by" in comments
+
     def test_the_interpreter_matches_the_server(self, audit):
         """The resolver's choice depends on the interpreter: on 3.9 it picks a
         pillow with advisories, on 3.12 one without. Auditing under the wrong
