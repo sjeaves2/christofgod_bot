@@ -159,6 +159,115 @@ class TestTheOthersAreTold:
         ctx.bot.send_message.assert_not_awaited()
 
 
+class TestDeletesAndEditsAreAnnounced:
+    """Added 2026-12-22: deleting stops an item's notices, and a mistyped date
+    silences it until that date, so neither should happen unseen."""
+
+    @pytest.fixture(autouse=True)
+    def _three_officers(self, store):
+        store.users = TestTheOthersAreTold.THREE
+
+    @staticmethod
+    def _told(ctx):
+        calls = ctx.bot.send_message.await_args_list
+        assert [c.args[0] for c in calls] == [222, 333], "the others, and only them"
+        return calls[0].args[1]
+
+    async def test_a_deletion(self, store):
+        store.items[0]["action"] = "File Form_990"
+        _, ctx, _ = await _tap(f"bi:del_yes:{ID}")
+        text = self._told(ctx)
+        assert "File Form\\_990* was deleted by Board Officer" in text
+        assert _due() in text and "No more notices" in text
+        assert f"for {bi.DELETED_PURGE_AFTER_DAYS} days" in text
+
+    async def test_a_second_delete_tap_changes_and_tells_nothing(self, store):
+        ctx = _context()
+        await _tap(f"bi:del_yes:{ID}", ctx)
+        upd, _, _ = await _tap(f"bi:del_yes:{ID}", ctx)
+        assert ctx.bot.send_message.await_count == 2 and store.item_saves == 1
+        assert "was deleted" in sent_text(upd)
+        assert store.items[0]["deleted_by"] == "Board Officer"
+
+    async def test_deleting_a_completed_item_does_not_claim_notices_stop(self, store):
+        bi.complete(store.items[0], _today(), "Officer 222")
+        _, ctx, _ = await _tap(f"bi:del_yes:{ID}")
+        assert "No more notices" not in self._told(ctx)
+
+    async def test_a_deletion_is_announced_even_if_the_screen_update_fails(self, store):
+        upd, ctx = _cb_update(f"bi:del_yes:{ID}"), _context()
+        upd.callback_query.edit_message_text.side_effect = TimedOut()
+        with pytest.raises(TimedOut):
+            await hb.board_callback(upd, ctx)
+        assert store.item_saves == 1 and ctx.bot.send_message.await_count == 2
+
+    async def test_asking_to_delete_tells_nobody(self, store):
+        _, ctx, _ = await _tap(f"bi:del:{ID}")
+        ctx.bot.send_message.assert_not_awaited()
+
+    @staticmethod
+    async def _edit(field, text, ctx=None):
+        ctx = ctx or _context()
+        ctx.user_data["bi_edit"] = {"field": field, "id": ID}
+        await hb.bi_edit_value(_update(text), ctx)
+        return ctx
+
+    async def test_a_new_due_date_shows_both_dates_and_when_notices_start(self, store):
+        ctx = await self._edit("due", _due(400))
+        text = self._told(ctx)
+        assert f"changed from {_due()} to {_due(400)} by Board Officer" in text
+        assert f"Notices start on {_due(340)}" in text
+
+    async def test_a_new_lead_time(self, store):
+        ctx = await self._edit("notify_days", "5")
+        text = self._told(ctx)
+        assert "lead time" in text and "from 60 to 5 days" in text
+        assert f"Notices start on {_due(5)}" in text
+
+    async def test_a_rename_shows_the_old_name(self, store):
+        ctx = await self._edit("action", "Renew *logo* trademark")
+        text = self._told(ctx)
+        assert "*Renew logo registration* was renamed *Renew \\*logo\\* trademark*" in text
+
+    @pytest.mark.parametrize("field,label,verb", [("description", "The details of", "were"),
+                                                  ("url", "The link for", "was")])
+    async def test_details_and_links_show_the_new_value(self, store, field, label, verb):
+        value = "See https://example.test/a_b" if field == "description" else "https://example.test/a_b"
+        text = self._told(await self._edit(field, value))
+        assert f"{label} *Renew logo registration* {verb} changed by Board Officer" in text
+        assert "example.test/a\\_b" in text
+
+    async def test_removing_a_link(self, store):
+        store.items[0]["url"] = "https://example.test/x"
+        ctx = _context()
+        ctx.user_data["bi_edit"] = {"field": "url", "id": ID}
+        await hb.bi_skip_edit(_update("/skip"), ctx)
+        assert "The link for *Renew logo registration* was removed" in self._told(ctx)
+
+    @pytest.mark.parametrize("field,text", [("notify_days", "60"),
+                                            ("action", "Renew logo registration")])
+    async def test_an_edit_that_changes_nothing_tells_nobody(self, store, field, text):
+        ctx = await self._edit(field, text)
+        ctx.bot.send_message.assert_not_awaited()
+
+    async def test_an_unset_lead_time_is_read_as_the_default(self, store):
+        """Hand-added items may have none; the bot then uses the default."""
+        del store.items[0]["notify_days"]
+        ctx = await self._edit("notify_days", str(bi.NOTIFY_DAYS_DEFAULT))
+        ctx.bot.send_message.assert_not_awaited()
+        del store.items[0]["notify_days"]
+        text = self._told(await self._edit("notify_days", "90"))
+        assert f"from {bi.NOTIFY_DAYS_DEFAULT} to 90 days" in text
+
+    async def test_a_value_it_rejected_tells_nobody(self, store):
+        ctx = await self._edit("due", "next spring")
+        ctx.bot.send_message.assert_not_awaited()
+
+    async def test_a_retired_items_date_change_promises_no_notices(self, store):
+        bi.complete(store.items[0], _today(), "Officer 222")
+        assert "Notices start" not in self._told(await self._edit("due", _due(400)))
+
+
 class TestAnOldNotice:
     @pytest.mark.parametrize("verb", ["ndone", "ndoney"])
     async def test_it_never_completes_the_next_cycle(self, store, verb):
